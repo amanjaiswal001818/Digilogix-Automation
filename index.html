@@ -1,0 +1,1051 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DIGILOGIX AUTOMATION — Control the machine. Command the process.</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700;800&family=Saira:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --navy:#1C2145;
+    --void:#0E1130;
+    --void-deep:#080A20;
+    --orange:#E8760A;
+    --orange-hot:#FF9B33;
+    --sky:#47AADE;
+    --sky-hot:#79CBF5;
+    --white:#EEF2FF;
+    --steel:#7E88B8;
+    --steel-dim:#4A527E;
+    --font-display:'Saira Condensed', 'Arial Narrow', sans-serif;
+    --font-body:'Saira', system-ui, sans-serif;
+    --font-mono:'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  *{ box-sizing:border-box; margin:0; padding:0; }
+
+  html{ scroll-behavior:auto; }
+
+  body{
+    background:var(--void-deep);
+    color:var(--white);
+    font-family:var(--font-body);
+    overflow-x:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  /* ---------- WebGL canvas, fixed behind everything ---------- */
+  #scene-canvas{
+    position:fixed;
+    inset:0;
+    width:100vw;
+    height:100vh;
+    z-index:0;
+    display:block;
+  }
+  /* atmosphere: vignette + grain over the 3D layer */
+  #atmosphere{
+    position:fixed;
+    inset:0;
+    z-index:1;
+    pointer-events:none;
+    background:
+      radial-gradient(125% 95% at 50% 38%, transparent 42%, rgba(8,10,32,.55) 100%),
+      linear-gradient(180deg, rgba(28,33,69,.18), transparent 30%, transparent 72%, rgba(8,10,32,.6));
+    mix-blend-mode:normal;
+  }
+  #atmosphere::after{
+    content:"";
+    position:absolute; inset:0;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+    opacity:.5;
+  }
+  body.no-webgl #scene-canvas{ display:none; }
+  body.no-webgl{
+    background:
+      radial-gradient(140% 110% at 50% 0%, #232a5a 0%, var(--navy) 38%, var(--void) 78%, var(--void-deep) 100%);
+  }
+
+  /* ---------- Boot / loader ---------- */
+  #boot{
+    position:fixed; inset:0; z-index:50;
+    background:var(--void-deep);
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:26px;
+    transition:opacity .9s ease, visibility .9s ease;
+  }
+  #boot.done{ opacity:0; visibility:hidden; }
+  .boot-mark{ width:96px; height:96px; filter:drop-shadow(0 0 22px rgba(232,118,10,.45)); }
+  .boot-bar{
+    width:min(320px,64vw); height:2px; background:rgba(126,136,184,.22);
+    position:relative; overflow:hidden;
+  }
+  .boot-bar i{
+    position:absolute; left:0; top:0; height:100%; width:0%;
+    background:linear-gradient(90deg, var(--orange), var(--sky));
+    box-shadow:0 0 14px var(--orange);
+  }
+  .boot-log{
+    font-family:var(--font-mono); font-size:11px; letter-spacing:.06em;
+    color:var(--steel); height:16px; text-transform:uppercase;
+  }
+  .boot-log b{ color:var(--sky-hot); font-weight:500; }
+
+  /* ---------- Fixed HUD chrome ---------- */
+  .hud{ position:fixed; z-index:10; pointer-events:none; }
+  .hud-tl{
+    top:22px; left:24px; display:flex; align-items:center; gap:13px;
+  }
+  .hud-tl .mark{ width:34px; height:34px; filter:drop-shadow(0 0 10px rgba(71,170,222,.5)); }
+  .hud-tl .wordmark{
+    font-family:var(--font-display); font-weight:800; letter-spacing:.14em;
+    font-size:16px; line-height:1; text-transform:uppercase;
+  }
+  .hud-tl .wordmark span{ color:var(--orange); }
+  .hud-tl small{
+    display:block; font-family:var(--font-mono); font-size:8.5px; letter-spacing:.34em;
+    color:var(--steel); margin-top:3px;
+  }
+
+  .hud-tr{
+    top:24px; right:24px; text-align:right;
+    font-family:var(--font-mono); font-size:10px; letter-spacing:.1em; color:var(--steel);
+    text-transform:uppercase;
+  }
+  .hud-tr .zone{ color:var(--sky-hot); font-weight:500; }
+  .hud-tr .stat{ display:flex; gap:8px; justify-content:flex-end; align-items:center; margin-top:5px; }
+  .hud-tr .dot{ width:6px; height:6px; border-radius:50%; background:var(--orange); box-shadow:0 0 8px var(--orange); animation:pulseDot 1.6s infinite; }
+  @keyframes pulseDot{ 0%,100%{opacity:.35} 50%{opacity:1} }
+
+  /* right-edge signal progress line */
+  .signal-rail{
+    position:fixed; right:18px; top:50%; transform:translateY(-50%);
+    height:42vh; width:2px; z-index:10; background:rgba(126,136,184,.16);
+    border-radius:2px; pointer-events:none;
+  }
+  .signal-rail i{
+    position:absolute; left:-1px; top:0; width:4px; height:0%;
+    background:linear-gradient(180deg,var(--orange),var(--sky));
+    box-shadow:0 0 10px var(--orange); border-radius:4px;
+  }
+  .signal-rail b{
+    position:absolute; right:10px; font-family:var(--font-mono); font-size:8px;
+    letter-spacing:.18em; color:var(--steel); white-space:nowrap; transform:translateY(-50%);
+  }
+
+  /* ---------- Scroll content ---------- */
+  main{ position:relative; z-index:5; }
+  .act{
+    position:relative;
+    min-height:140vh;
+    display:flex; flex-direction:column; justify-content:center;
+    padding:8vh 7vw;
+  }
+  .eyebrow{
+    font-family:var(--font-mono); font-size:11px; letter-spacing:.42em;
+    text-transform:uppercase; color:var(--orange);
+    display:flex; align-items:center; gap:12px; margin-bottom:18px;
+  }
+  .eyebrow::before{ content:""; width:34px; height:1px; background:var(--orange); }
+
+  h1,h2{
+    font-family:var(--font-display); font-weight:800; text-transform:uppercase;
+    line-height:.92; letter-spacing:.005em;
+  }
+  h1{ font-size:clamp(44px, 8.4vw, 124px); }
+  h1 .glow{ color:var(--orange); text-shadow:0 0 38px rgba(232,118,10,.45); }
+  h1 .glow.b{ color:var(--sky); text-shadow:0 0 38px rgba(71,170,222,.45); }
+  h2{ font-size:clamp(34px, 5.6vw, 74px); }
+
+  .lede{
+    font-size:clamp(15px,1.45vw,20px); color:var(--steel);
+    max-width:46ch; margin-top:22px; line-height:1.55; font-weight:300;
+  }
+  .lede b{ color:var(--white); font-weight:500; }
+
+  .readout{
+    font-family:var(--font-mono); font-size:11px; letter-spacing:.08em;
+    color:var(--sky); margin-top:26px; text-transform:uppercase;
+    display:flex; flex-wrap:wrap; gap:8px 26px;
+  }
+  .readout span{ color:var(--steel); }
+  .readout span i{ color:var(--orange); font-style:normal; }
+
+  .reveal{ opacity:0; transform:translateY(34px); transition:opacity .9s ease, transform .9s cubic-bezier(.16,.84,.3,1); }
+  .reveal.in{ opacity:1; transform:none; }
+
+  /* Act 1 hero specifics */
+  #act-entry{ min-height:115vh; justify-content:flex-end; padding-bottom:14vh; }
+  #act-entry h1{ max-width:14ch; }
+  .scroll-cue{
+    position:absolute; bottom:30px; left:50%; transform:translateX(-50%);
+    font-family:var(--font-mono); font-size:10px; letter-spacing:.32em; color:var(--steel);
+    text-transform:uppercase; display:flex; flex-direction:column; align-items:center; gap:9px;
+  }
+  .scroll-cue::after{
+    content:""; width:1px; height:38px;
+    background:linear-gradient(var(--orange),transparent);
+    animation:cueDrop 1.8s infinite;
+  }
+  @keyframes cueDrop{ 0%{transform:scaleY(0);transform-origin:top} 50%{transform:scaleY(1);transform-origin:top} 51%{transform-origin:bottom} 100%{transform:scaleY(0);transform-origin:bottom} }
+
+  /* Act 2 — zones revealed as environmental story */
+  .zone{ max-width:50ch; padding:30vh 0; }
+  .zone .tag{
+    font-family:var(--font-mono); font-size:11px; letter-spacing:.2em; color:var(--orange);
+    text-transform:uppercase; margin-bottom:14px;
+  }
+  .zone h2{ font-size:clamp(28px,4.6vw,60px); }
+  .zone p{ color:var(--steel); margin-top:16px; max-width:42ch; line-height:1.6; font-weight:300; font-size:clamp(14px,1.2vw,17px); }
+  .zone:nth-child(even){ margin-left:auto; text-align:right; }
+  .zone:nth-child(even) .tag,.zone:nth-child(even) p{ margin-left:auto; }
+
+  /* Act 3 — command room / client wall */
+  #act-command{ min-height:auto; padding-top:14vh; padding-bottom:16vh; }
+  .command-head{ max-width:58ch; margin-bottom:46px; }
+  .bays{ display:flex; flex-direction:column; gap:52px; }
+  .bay-label{
+    font-family:var(--font-mono); font-size:11px; letter-spacing:.26em; text-transform:uppercase;
+    color:var(--steel); margin-bottom:18px; display:flex; align-items:center; gap:12px;
+  }
+  .bay-label .swatch{ width:9px; height:9px; border-radius:2px; box-shadow:0 0 10px currentColor; }
+  .bay-grid{
+    display:grid; grid-template-columns:repeat(auto-fill, minmax(228px,1fr)); gap:16px;
+  }
+
+  .tag-panel{
+    position:relative; padding:18px 18px 16px;
+    background:linear-gradient(150deg, rgba(28,33,69,.72), rgba(14,17,48,.82));
+    border:1px solid rgba(126,136,184,.18);
+    border-radius:4px; overflow:hidden; cursor:default;
+    transition:transform .35s cubic-bezier(.16,.84,.3,1), border-color .35s, box-shadow .35s;
+    backdrop-filter:blur(3px);
+  }
+  /* frosted scanline */
+  .tag-panel::after{
+    content:""; position:absolute; inset:0; pointer-events:none;
+    background:repeating-linear-gradient(0deg, transparent 0 3px, rgba(126,136,184,.05) 3px 4px);
+    opacity:.6;
+  }
+  .tag-panel::before{
+    content:""; position:absolute; left:0; top:0; bottom:0; width:3px;
+    background:var(--bay,#47AADE); box-shadow:0 0 14px var(--bay,#47AADE);
+  }
+  .tag-panel:hover{
+    transform:translateY(-5px) scale(1.025);
+    border-color:rgba(126,136,184,.5);
+    box-shadow:0 16px 44px rgba(8,10,32,.6), 0 0 0 1px var(--bay,#47AADE);
+  }
+  .tag-top{ display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; }
+  .status-led{
+    width:8px; height:8px; border-radius:50%;
+    background:var(--bay,#47AADE);
+    box-shadow:0 0 10px var(--bay,#47AADE);
+    animation:led 2.4s infinite;
+  }
+  .tag-panel:nth-child(3n) .status-led{ animation-delay:.7s; }
+  .tag-panel:nth-child(3n+1) .status-led{ animation-delay:1.3s; }
+  @keyframes led{ 0%,100%{opacity:.35} 50%{opacity:1} }
+  .tag-id{ font-family:var(--font-mono); font-size:9px; letter-spacing:.18em; color:var(--steel-dim); }
+
+  /* logo slot — drop cleared SVG here; falls back to styled wordmark */
+  .logo-slot{
+    height:46px; display:flex; align-items:center;
+    margin-bottom:12px;
+  }
+  .logo-slot img{ max-height:46px; max-width:100%; object-fit:contain; filter:drop-shadow(0 0 6px rgba(71,170,222,.18)); }
+  .client-name{
+    font-family:var(--font-display); font-weight:700; font-size:20px;
+    line-height:1.02; text-transform:uppercase; letter-spacing:.01em; color:var(--white);
+  }
+  .client-sub{ font-family:var(--font-mono); font-size:10px; letter-spacing:.12em; color:var(--bay,#47AADE); margin-top:7px; text-transform:uppercase; }
+  .client-out{
+    font-family:var(--font-mono); font-size:9.5px; letter-spacing:.04em; color:var(--steel);
+    margin-top:13px; padding-top:11px; border-top:1px solid rgba(126,136,184,.14);
+    opacity:0; max-height:0; transition:opacity .3s, max-height .3s;
+  }
+  .tag-panel:hover .client-out{ opacity:1; max-height:30px; }
+  .client-out i{ color:var(--orange); font-style:normal; }
+
+  .logo-note{
+    font-family:var(--font-mono); font-size:10px; letter-spacing:.05em; color:var(--steel-dim);
+    margin-top:40px; max-width:64ch; line-height:1.7;
+  }
+  .logo-note b{ color:var(--steel); }
+
+  /* Act 4 — terminal */
+  #act-signal{ min-height:120vh; justify-content:center; align-items:center; text-align:center; }
+  #act-signal h2{ font-size:clamp(40px,7vw,96px); }
+  #act-signal h2 .glow{ color:var(--orange); text-shadow:0 0 40px rgba(232,118,10,.5); }
+  .terminal{
+    width:min(560px,92vw); margin:42px auto 0; text-align:left;
+    background:linear-gradient(160deg, rgba(28,33,69,.8), rgba(14,17,48,.9));
+    border:1px solid rgba(126,136,184,.28); border-radius:6px;
+    box-shadow:0 30px 80px rgba(8,10,32,.6), inset 0 0 0 1px rgba(71,170,222,.06);
+    overflow:hidden; backdrop-filter:blur(6px);
+  }
+  .terminal-bar{
+    display:flex; align-items:center; gap:9px; padding:12px 16px;
+    border-bottom:1px solid rgba(126,136,184,.16);
+    font-family:var(--font-mono); font-size:10px; letter-spacing:.2em; color:var(--steel); text-transform:uppercase;
+  }
+  .terminal-bar .led{ width:8px; height:8px; border-radius:50%; background:var(--orange); box-shadow:0 0 10px var(--orange); }
+  .terminal-body{ padding:24px 22px 26px; }
+  .field{ margin-bottom:16px; }
+  .field label{
+    display:block; font-family:var(--font-mono); font-size:10px; letter-spacing:.16em;
+    text-transform:uppercase; color:var(--sky); margin-bottom:7px;
+  }
+  .field label::before{ content:"> "; color:var(--orange); }
+  .field input,.field textarea{
+    width:100%; background:rgba(8,10,32,.6); border:1px solid rgba(126,136,184,.22);
+    border-radius:3px; padding:11px 13px; color:var(--white);
+    font-family:var(--font-mono); font-size:13px; outline:none; transition:border-color .25s, box-shadow .25s;
+    resize:vertical;
+  }
+  .field input:focus,.field textarea:focus{ border-color:var(--sky); box-shadow:0 0 0 1px var(--sky), 0 0 18px rgba(71,170,222,.2); }
+  .commission{
+    width:100%; margin-top:6px; padding:14px; cursor:pointer;
+    background:linear-gradient(100deg,var(--orange),var(--orange-hot));
+    color:var(--void-deep); border:none; border-radius:3px;
+    font-family:var(--font-display); font-weight:800; font-size:16px; letter-spacing:.16em;
+    text-transform:uppercase; transition:transform .2s, box-shadow .2s, filter .2s;
+  }
+  .commission:hover{ transform:translateY(-2px); box-shadow:0 12px 30px rgba(232,118,10,.4); filter:brightness(1.06); }
+  .commission:disabled{ filter:grayscale(.4) brightness(.9); cursor:progress; }
+  .term-out{
+    font-family:var(--font-mono); font-size:11px; letter-spacing:.04em; color:var(--sky-hot);
+    margin-top:16px; min-height:18px; line-height:1.6;
+  }
+  .term-out b{ color:var(--orange); }
+
+  /* footer / contact */
+  footer{
+    position:relative; z-index:5; padding:9vh 7vw 7vh;
+    border-top:1px solid rgba(126,136,184,.14);
+    display:grid; grid-template-columns:1.4fr 1fr 1fr; gap:34px;
+    background:linear-gradient(180deg, transparent, rgba(8,10,32,.6));
+  }
+  footer .col h4{ font-family:var(--font-mono); font-size:10px; letter-spacing:.24em; text-transform:uppercase; color:var(--orange); margin-bottom:16px; }
+  footer .col p,footer .col a{ color:var(--steel); font-size:14px; line-height:1.7; font-weight:300; text-decoration:none; display:block; }
+  footer .col a:hover{ color:var(--sky-hot); }
+  footer .brandblock{ display:flex; align-items:center; gap:14px; margin-bottom:18px; }
+  footer .brandblock .mark{ width:42px; height:42px; }
+  footer .brandblock .wordmark{ font-family:var(--font-display); font-weight:800; font-size:22px; letter-spacing:.12em; text-transform:uppercase; }
+  footer .brandblock .wordmark span{ color:var(--orange); }
+  .flag{
+    grid-column:1 / -1; margin-top:8px; padding:14px 16px;
+    border:1px dashed rgba(126,136,184,.3); border-radius:4px;
+    font-family:var(--font-mono); font-size:11px; color:var(--steel); line-height:1.7; letter-spacing:.02em;
+  }
+  .flag b{ color:var(--orange); }
+
+  /* responsive */
+  @media (max-width:860px){
+    .act{ padding:8vh 7vw; min-height:120vh; }
+    .zone:nth-child(even){ text-align:left; }
+    .zone:nth-child(even) .tag,.zone:nth-child(even) p{ margin-left:0; }
+    footer{ grid-template-columns:1fr; }
+    .hud-tr{ display:none; }
+    .signal-rail{ display:none; }
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    .status-led,.hud-tr .dot,.scroll-cue::after{ animation:none !important; }
+    .reveal{ transition:none; }
+  }
+
+  /* accessibility: visible focus */
+  a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible{
+    outline:2px solid var(--sky-hot); outline-offset:2px;
+  }
+</style>
+</head>
+<body>
+
+<!-- ===== SVG MONOGRAM (reused via <use>) ===== -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <g id="dl-mark">
+      <!-- outer orange D / circuit frame -->
+      <path d="M30 18 H92 a52 52 0 0 1 0 104 H30 V94 H80 a24 24 0 0 0 0-48 H30 Z"
+            fill="none" stroke="#E8760A" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="30" cy="20" r="8" fill="#E8760A"/>
+      <circle cx="30" cy="120" r="8" fill="#E8760A"/>
+      <circle cx="118" cy="70" r="7" fill="#47AADE"/>
+      <!-- inner blue signal + plug -->
+      <path d="M58 60 a18 18 0 0 1 26 0" fill="none" stroke="#47AADE" stroke-width="6" stroke-linecap="round"/>
+      <path d="M64 70 a10 10 0 0 1 14 0" fill="none" stroke="#47AADE" stroke-width="6" stroke-linecap="round"/>
+      <rect x="66" y="80" width="10" height="16" rx="3" fill="#47AADE"/>
+      <rect x="68.5" y="74" width="2.5" height="8" fill="#47AADE"/>
+      <rect x="71" y="74" width="2.5" height="8" fill="#47AADE"/>
+    </g>
+  </defs>
+</svg>
+
+<!-- ===== BOOT SEQUENCE ===== -->
+<div id="boot">
+  <svg class="boot-mark" viewBox="0 0 148 140"><use href="#dl-mark"/></svg>
+  <div class="boot-bar"><i id="boot-fill"></i></div>
+  <div class="boot-log" id="boot-log">INITIALISING&nbsp;<b>FACILITY</b></div>
+</div>
+
+<!-- ===== WEBGL CANVAS ===== -->
+<canvas id="scene-canvas"></canvas>
+<div id="atmosphere"></div>
+
+<!-- ===== HUD CHROME ===== -->
+<div class="hud hud-tl">
+  <svg class="mark" viewBox="0 0 148 140"><use href="#dl-mark"/></svg>
+  <div>
+    <div class="wordmark">DIGI<span>LOGIX</span></div>
+    <small>AUTOMATION&nbsp;·&nbsp;PVT&nbsp;LTD</small>
+  </div>
+</div>
+<div class="hud hud-tr">
+  <div>ZONE&nbsp;//&nbsp;<span class="zone" id="hud-zone">EXTERIOR</span></div>
+  <div class="stat"><span id="hud-depth">DEPTH 000%</span><span class="dot"></span>LIVE</div>
+</div>
+<div class="signal-rail"><b style="top:0">SIGNAL</b><i id="rail-fill"></i></div>
+
+<!-- ===== SCROLL CONTENT ===== -->
+<main>
+
+  <!-- ACT 1 — ENTRY -->
+  <section class="act" id="act-entry" data-zone="EXTERIOR">
+    <div class="eyebrow reveal">ACT&nbsp;01&nbsp;—&nbsp;ENTRY</div>
+    <h1 class="reveal">Control the <span class="glow">machine</span>.<br>Command the <span class="glow b">process</span>.</h1>
+    <p class="lede reveal">DIGILOGIX builds the systems that run India's factories — <b>PLC automation, SCADA, power distribution and turnkey control</b>. Scroll to step inside an operating facility.</p>
+    <div class="scroll-cue">SCROLL TO ENTER</div>
+  </section>
+
+  <!-- ACT 2 — INSIDE -->
+  <section class="act" id="act-inside" data-zone="PLC FLOOR">
+    <div class="zone reveal" data-zone="PLC FLOOR">
+      <div class="tag">01 / Automation Floor</div>
+      <h2>PLC<br>Automation</h2>
+      <p>Logic assembling itself in mid-air. Machine control, process sequencing and instrumentation wiring — built on Mitsubishi, Siemens, Schneider, Omron and Allen-Bradley.</p>
+    </div>
+    <div class="zone reveal" data-zone="SCADA HUB">
+      <div class="tag">02 / Visualisation Hub</div>
+      <h2>SCADA &amp;<br>DCS</h2>
+      <p>The whole plant, seen at once. Centralised monitoring and supervisory control — waveforms breathing across the wall, every meter ticking live.</p>
+    </div>
+    <div class="zone reveal" data-zone="POWER CORE">
+      <div class="tag">03 / Distribution Core</div>
+      <h2>Power<br>Distribution</h2>
+      <p>APFC · PCC · MCC. Power factor corrected, motors under command. Modular, safe, reliable — the energy spine of the facility.</p>
+    </div>
+    <div class="zone reveal" data-zone="TURNKEY BAY">
+      <div class="tag">04 / Assembly Bay</div>
+      <h2>Turnkey<br>Projects</h2>
+      <p>Concept to commissioning, in-house. Design, manufacture, install, integrate and maintain — a single-point solution across the equipment lifecycle.</p>
+    </div>
+  </section>
+
+  <!-- ACT 3 — COMMAND ROOM / CLIENTS -->
+  <section class="act" id="act-command" data-zone="COMMAND ROOM">
+    <div class="command-head reveal">
+      <div class="eyebrow">ACT&nbsp;03&nbsp;—&nbsp;COMMAND ROOM</div>
+      <h2>Systems<br>currently running</h2>
+      <p class="lede">Every panel on this wall belongs to a live installation. Hover a tag to read its commissioning status. <b>The biggest names in Indian industry trusted DIGILOGIX to build them.</b></p>
+    </div>
+    <div class="bays" id="bays"><!-- injected --></div>
+    <p class="logo-note reveal">
+      <b>Logo slots are wired and ready.</b> Each tag carries an empty <code>img</code> slot — drop the client's <b>cleared SVG/PNG</b> into it and the styled wordmark falls back automatically. Commissioning one-liners shown here are illustrative placeholders to be replaced with real project figures.
+    </p>
+  </section>
+
+  <!-- ACT 4 — SIGNAL / CONTACT -->
+  <section class="act" id="act-signal" data-zone="SIGNAL">
+    <div class="eyebrow reveal" style="justify-content:center">ACT&nbsp;04&nbsp;—&nbsp;SIGNAL</div>
+    <h2 class="reveal">Your process.<br><span class="glow">Our precision.</span></h2>
+    <div class="terminal reveal">
+      <div class="terminal-bar"><span class="led"></span>DIGILOGIX&nbsp;//&nbsp;COMMISSIONING TERMINAL</div>
+      <div class="terminal-body">
+        <div class="field"><label for="f-name">Operator</label><input id="f-name" type="text" placeholder="your name" autocomplete="name"></div>
+        <div class="field"><label for="f-org">Facility / Org</label><input id="f-org" type="text" placeholder="company"></div>
+        <div class="field"><label for="f-email">Return signal (email)</label><input id="f-email" type="email" placeholder="you@company.com" autocomplete="email"></div>
+        <div class="field"><label for="f-msg">Process spec</label><textarea id="f-msg" rows="3" placeholder="what should we control?"></textarea></div>
+        <button class="commission" id="commission">Commission system</button>
+        <div class="term-out" id="term-out">> awaiting input…</div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="col">
+      <div class="brandblock">
+        <svg class="mark" viewBox="0 0 148 140"><use href="#dl-mark"/></svg>
+        <div class="wordmark">DIGI<span>LOGIX</span></div>
+      </div>
+      <p>Industrial automation &amp; control systems.<br>Custom panels · PLC · SCADA · power distribution · turnkey projects.</p>
+    </div>
+    <div class="col">
+      <h4>Facility</h4>
+      <p>Tarsali Dhanyavi Road<br>Village Chikhodara<br>Vadodara, Gujarat, India</p>
+    </div>
+    <div class="col">
+      <h4>Signal</h4>
+      <a href="tel:+919724288028">+91 97242 88028</a>
+      <a href="mailto:kamlesh@virajelectromac.com">kamlesh@virajelectromac.com</a>
+      <a href="https://www.virajelectromac.com" target="_blank" rel="noopener">virajelectromac.com</a>
+    </div>
+    <div class="flag">
+      <b>Note for the team —</b> contact details above are pulled from the Viraj Electromac profile as placeholders. Confirm whether DIGILOGIX is the operating brand / rebrand of Viraj Electromac and swap in the correct registered name, address, phone, email and domain before launch.
+    </div>
+  </footer>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+<script>
+/* ============================================================
+   DIGILOGIX — immersive facility
+   Vanilla Three.js (r128) + GSAP ScrollTrigger
+   Maps 1:1 onto the React Three Fiber / GSAP / Lenis stack:
+   - scroll progress -> camera along a CatmullRom spine
+   - additive emissive geometry -> stand-in for postprocessing bloom
+   ============================================================ */
+
+/* ---------- CLIENT DATA (grouped into command-room bays) ---------- */
+const BAYS = [
+  { name:"Energy Bay",        color:"#47AADE", clients:[
+      {n:"Suzlon Energy",       s:"Renewable Energy",            o:"Wind park control · 18 panels commissioned"},
+      {n:"Praxair India",       s:"Oil, Gas & Industrial Gases", o:"ASU instrumentation · monitored 24/7"},
+  ]},
+  { name:"Power & Electrical Bay", color:"#E8760A", clients:[
+      {n:"L&T Knowledge City",  s:"Electrical / Power Systems",  o:"Campus distribution · live"},
+      {n:"RR Kabel",            s:"Electrical / Power",          o:"Cable plant MCC · 9 panels"},
+  ]},
+  { name:"Chemical Bay",      color:"#FF6A3D", clients:[
+      {n:"Deepak Nitrite",      s:"Specialty Chemicals",         o:"Reactor automation · SCADA online"},
+      {n:"Fosroc Chemicals",    s:"Industrial Chemicals",        o:"Batch process · PLC integrated"},
+      {n:"Akshar Chemicals",    s:"Industrial Chemicals",        o:"Process control · APFC + MCC"},
+  ]},
+  { name:"Pharma & Life Sciences Bay", color:"#8E7BE8", clients:[
+      {n:"Pharma Interchemie",  s:"Pharmaceuticals",             o:"Utility control · GMP compliant"},
+      {n:"Osaka Pharmaceuticals", s:"Life Sciences",             o:"Clean utility panels · validated"},
+      {n:"Wintech Pharmaceuticals", s:"Life Sciences",           o:"HVAC + process · commissioned"},
+  ]},
+  { name:"Automation Bay",    color:"#3FD0C9", clients:[
+      {n:"Innotech Automation", s:"Industrial Automation (Mitsubishi)", o:"Mitsubishi PLC · partner line"},
+  ]},
+  { name:"Thermal & HVAC Bay", color:"#F2B33D", clients:[
+      {n:"Unique Airtech",      s:"HVAC / Thermal",              o:"AHU control · 6 panels"},
+      {n:"Shashi Enterprise",   s:"Boilers / Thermal Systems",   o:"Boiler control · interlocked"},
+  ]},
+  { name:"Process, Food & Infrastructure Bay", color:"#5BC57A", clients:[
+      {n:"Sugam Dairy (AMUL Group)", s:"Food & Dairy Processing", o:"Dairy line automation · running"},
+      {n:"Simem Environment",   s:"Infrastructure",              o:"Batching plant · controls live"},
+      {n:"Vinayak Copper",      s:"Metals & Extrusion",          o:"Extrusion drive · VFD panels"},
+  ]},
+];
+
+/* build client wall */
+(function buildBays(){
+  const root = document.getElementById('bays');
+  let id = 1;
+  BAYS.forEach(bay=>{
+    const wrap = document.createElement('div');
+    wrap.className = 'bay reveal';
+    wrap.innerHTML = `<div class="bay-label"><span class="swatch" style="background:${bay.color};color:${bay.color}"></span>${bay.name}</div>`;
+    const grid = document.createElement('div');
+    grid.className = 'bay-grid';
+    bay.clients.forEach(c=>{
+      const idStr = 'CL-'+String(id++).padStart(3,'0');
+      const slug = c.n.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'');
+      const card = document.createElement('div');
+      card.className = 'tag-panel';
+      card.style.setProperty('--bay', bay.color);
+      card.innerHTML = `
+        <div class="tag-top"><span class="tag-id">${idStr}</span><span class="status-led"></span></div>
+        <div class="logo-slot">
+          <img src="logos/${slug}.svg" alt="${c.n}"
+               onerror="if(!this.dataset.f){this.dataset.f=1;this.src='logos/${slug}.png';}else{this.remove();}"
+               onload="if(this.nextElementSibling) this.nextElementSibling.style.display='none';">
+          <span class="client-name">${c.n}</span>
+        </div>
+        <div class="client-sub">${c.s}</div>
+        <div class="client-out"><i>STATUS</i> ${c.o}</div>`;
+      grid.appendChild(card);
+    });
+    wrap.appendChild(grid);
+    root.appendChild(wrap);
+  });
+})();
+
+/* ---------- BOOT SEQUENCE ---------- */
+(function boot(){
+  const fill = document.getElementById('boot-fill');
+  const log  = document.getElementById('boot-log');
+  const lines = [
+    'INITIALISING <b>FACILITY</b>','POWERING <b>PLC RACKS</b>','LINKING <b>SCADA NODES</b>',
+    'CHARGING <b>POWER CORE</b>','SYNCING <b>CLIENT PANELS</b>','FACILITY <b>ONLINE</b>'
+  ];
+  let p = 0, li = 0;
+  const t = setInterval(()=>{
+    p = Math.min(100, p + 4 + Math.random()*9);
+    fill.style.width = p + '%';
+    const idx = Math.min(lines.length-1, Math.floor(p/100*lines.length));
+    if(idx!==li){ li=idx; log.innerHTML = lines[idx]; }
+    if(p>=100){
+      clearInterval(t);
+      setTimeout(()=>{ document.getElementById('boot').classList.add('done'); ScrollTrigger && ScrollTrigger.refresh(); }, 480);
+    }
+  }, 130);
+})();
+</script>
+<script id="three-app">
+(function(){
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const canvas = document.getElementById('scene-canvas');
+
+  /* ---- WebGL guard ---- */
+  let renderer;
+  try{
+    renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:true, powerPreference:'high-performance' });
+  }catch(e){ document.body.classList.add('no-webgl'); initScrollOnly(); return; }
+  if(!renderer || !renderer.getContext){ document.body.classList.add('no-webgl'); initScrollOnly(); return; }
+
+  const COL = { navy:0x1C2145, void:0x0E1130, orange:0xE8760A, sky:0x47AADE, white:0xEEF2FF, steel:0x4A527E };
+
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.setClearColor(0x080A20, 1);
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x0E1130, 0.0046);
+
+  const camera = new THREE.PerspectiveCamera(58, innerWidth/innerHeight, 0.1, 1400);
+
+  /* ---- soft glow texture (fake-bloom sprite) ---- */
+  function glowTex(hex){
+    const c = document.createElement('canvas'); c.width=c.height=128;
+    const x = c.getContext('2d');
+    const g = x.createRadialGradient(64,64,0,64,64,64);
+    const col = '#'+hex.toString(16).padStart(6,'0');
+    g.addColorStop(0, col); g.addColorStop(0.25, col+''); 
+    g.addColorStop(0.4,'rgba(0,0,0,0)');
+    // build with proper alpha
+    x.clearRect(0,0,128,128);
+    const g2 = x.createRadialGradient(64,64,0,64,64,64);
+    g2.addColorStop(0,'rgba(255,255,255,1)');
+    g2.addColorStop(0.18, hexA(hex,0.9));
+    g2.addColorStop(0.5, hexA(hex,0.25));
+    g2.addColorStop(1, hexA(hex,0));
+    x.fillStyle=g2; x.fillRect(0,0,128,128);
+    return new THREE.CanvasTexture(c);
+  }
+  function hexA(hex,a){ const r=(hex>>16)&255,g=(hex>>8)&255,b=hex&255; return `rgba(${r},${g},${b},${a})`; }
+  const TEX = { orange:glowTex(COL.orange), sky:glowTex(COL.sky), white:glowTex(COL.white) };
+
+  function makeGlow(hex, scale){
+    const m = new THREE.SpriteMaterial({ map: hex===COL.orange?TEX.orange:(hex===COL.white?TEX.white:TEX.sky), color:hex, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false });
+    const s = new THREE.Sprite(m); s.scale.set(scale,scale,1); return s;
+  }
+
+  /* ---------- THE SPINE (camera path + main conduit) ---------- */
+  const spine = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(  0, 14,  44),
+    new THREE.Vector3(  0,  9,   2),
+    new THREE.Vector3( -7,  6, -50),
+    new THREE.Vector3(  9,  5,-110),
+    new THREE.Vector3( -9,  6,-170),
+    new THREE.Vector3(  7,  7,-225),
+    new THREE.Vector3(  0,  9,-286),
+    new THREE.Vector3(  0, 17,-346),
+  ], false, 'catmullrom', 0.5);
+
+  /* glowing conduit along spine: bright core + additive halo */
+  function conduit(curve, coreCol, haloCol, coreR, segs){
+    const g = new THREE.Group();
+    const core = new THREE.Mesh(new THREE.TubeGeometry(curve, segs, coreR, 8, false),
+      new THREE.MeshBasicMaterial({ color:coreCol }));
+    const halo = new THREE.Mesh(new THREE.TubeGeometry(curve, segs, coreR*3.4, 8, false),
+      new THREE.MeshBasicMaterial({ color:haloCol, transparent:true, opacity:0.12, blending:THREE.AdditiveBlending, depthWrite:false }));
+    g.add(core, halo); return g;
+  }
+  scene.add(conduit(spine, COL.orange, COL.orange, 0.12, 240));
+
+  /* ---------- ground grid (factory floor) ---------- */
+  const grid = new THREE.GridHelper(900, 150, COL.sky, COL.navy);
+  grid.material.transparent = true; grid.material.opacity = 0.32; grid.position.y = -3;
+  scene.add(grid);
+  const grid2 = new THREE.GridHelper(900, 30, COL.orange, COL.orange);
+  grid2.material.transparent = true; grid2.material.opacity = 0.10; grid2.position.y = -2.98;
+  scene.add(grid2);
+
+  /* ---------- prop builders ---------- */
+  const movers = []; // {update(t,dt)}
+
+  function panelBoard(x,y,z,w,h,col,rotY=0){
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w,h,1.2),
+      new THREE.MeshBasicMaterial({ color:0x141833 }));
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry),
+      new THREE.LineBasicMaterial({ color:col, transparent:true, opacity:0.55 }));
+    g.add(body, edges);
+    // screen face
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(w*0.8, h*0.62),
+      new THREE.MeshBasicMaterial({ color:col, transparent:true, opacity:0.10, blending:THREE.AdditiveBlending, depthWrite:false }));
+    screen.position.set(0, h*0.06, 0.62); g.add(screen);
+    // blinking leds
+    for(let i=0;i<4;i++){
+      const led = makeGlow(i%2?COL.orange:COL.sky, 0.9);
+      led.position.set(-w*0.4 + i*(w*0.26), -h*0.4, 0.7);
+      led.userData.ph = Math.random()*6.28; g.add(led);
+      movers.push({ o:led, base:0.9, update:(t)=>{ led.material.opacity = 0.4 + 0.6*Math.abs(Math.sin(t*1.6+led.userData.ph)); }});
+    }
+    g.position.set(x,y,z); g.rotation.y = rotY; scene.add(g); return g;
+  }
+
+  function rack(x,y,z,col){
+    const g = new THREE.Group();
+    for(let i=0;i<5;i++){
+      const u = new THREE.Mesh(new THREE.BoxGeometry(3.4,0.7,1.6),
+        new THREE.MeshBasicMaterial({ color:0x10142e }));
+      u.position.y = i*0.95;
+      const e = new THREE.LineSegments(new THREE.EdgesGeometry(u.geometry),
+        new THREE.LineBasicMaterial({ color:col, transparent:true, opacity:0.5 }));
+      e.position.y = i*0.95; g.add(u,e);
+      const led = makeGlow(COL.sky, 0.55); led.position.set(1.3, i*0.95, 0.9); g.add(led);
+      led.userData.ph=Math.random()*6.28;
+      movers.push({ update:(t)=>{ led.material.opacity = 0.35+0.65*Math.abs(Math.sin(t*2.2+led.userData.ph)); }});
+    }
+    g.position.set(x,y,z); scene.add(g); return g;
+  }
+
+  function turbine(x,y,z,r,col){
+    const g = new THREE.Group();
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r,0.25,8,40),
+      new THREE.MeshBasicMaterial({ color:col, transparent:true, opacity:0.35 }));
+    g.add(ring);
+    const blades = new THREE.Group();
+    for(let i=0;i<6;i++){
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.4, r*0.92, 0.1),
+        new THREE.MeshBasicMaterial({ color:col, transparent:true, opacity:0.28 }));
+      b.position.y = r*0.46; b.rotation.z = i*Math.PI/3;
+      const pivot = new THREE.Group(); pivot.add(b); blades.add(pivot);
+      pivot.rotation.z = i*Math.PI/3; b.position.set(0, r*0.46, 0); b.rotation.z=0;
+    }
+    g.add(blades);
+    g.position.set(x,y,z); scene.add(g);
+    if(!reduce) movers.push({ update:(t,dt)=>{ blades.rotation.z += dt*0.25; }});
+    return g;
+  }
+
+  function tower(x,z,h){
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(3.4,4.6,h,18,1,true),
+      new THREE.MeshBasicMaterial({ color:0x12162f, side:THREE.DoubleSide }));
+    const edge = new THREE.Mesh(new THREE.CylinderGeometry(3.4,4.6,h,18,1,true),
+      new THREE.MeshBasicMaterial({ color:COL.steel, wireframe:true, transparent:true, opacity:0.18 }));
+    body.position.y = h/2; edge.position.y = h/2; g.add(body,edge);
+    // vapor
+    for(let i=0;i<5;i++){
+      const v = makeGlow(COL.white, 6); v.material.opacity=0.06;
+      v.position.set((Math.random()-0.5)*4, h + i*3, (Math.random()-0.5)*4);
+      g.add(v); v.userData.y0 = v.position.y;
+      if(!reduce) movers.push({ update:(t)=>{ v.position.y = v.userData.y0 + Math.sin(t*0.4+i)*1.6 + ((t*1.2+i*3)%14); if((t*1.2+i*3)%14 > 12) v.material.opacity = 0.0; else v.material.opacity = 0.06*(1-((t*1.2+i*3)%14)/14); }});
+    }
+    g.position.set(x,0,z); scene.add(g); return g;
+  }
+
+  /* command-room console arc */
+  function consoleArc(z){
+    const g = new THREE.Group();
+    const count = 9;
+    for(let i=0;i<count;i++){
+      const a = (i/(count-1) - 0.5) * Math.PI * 0.9;
+      const rad = 26;
+      const px = Math.sin(a)*rad, pz = -Math.cos(a)*rad + 10;
+      const col = i%3===0?COL.orange : (i%3===1?COL.sky:0x8E7BE8);
+      const p = panelBoard(px, 6.5, z+pz, 6, 4.4, col, -a);
+    }
+    return g;
+  }
+
+  /* floating sky infrastructure + stars (act 4) */
+  function sky(z){
+    const stars = new THREE.BufferGeometry();
+    const N=420, pos=new Float32Array(N*3);
+    for(let i=0;i<N;i++){ pos[i*3]=(Math.random()-0.5)*420; pos[i*3+1]=Math.random()*180+10; pos[i*3+2]=z-(Math.random()*220); }
+    stars.setAttribute('position', new THREE.BufferAttribute(pos,3));
+    scene.add(new THREE.Points(stars, new THREE.PointsMaterial({ color:COL.sky, size:0.7, transparent:true, opacity:0.55 })));
+    for(let i=0;i<6;i++){
+      panelBoard((Math.random()-0.5)*60, 24+Math.random()*30, z-20-Math.random()*120, 5+Math.random()*4, 3.5, i%2?COL.orange:COL.sky, (Math.random()-0.5));
+    }
+  }
+
+  /* ---------- CORRIDOR ENCLOSURE (instanced, marches into fog) ---------- */
+  function buildCorridor(zStart, zEnd){
+    const dummy = new THREE.Object3D();
+    const halfW = 15, ceilY = 15.5, floorY = -3.1;
+    const len = zStart - zEnd, midZ = (zStart+zEnd)/2;
+
+    // solid floor + ceiling — the strongest "I'm indoors" cue
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(48, len),
+      new THREE.MeshBasicMaterial({ color:0x0c0f28 }));
+    floor.rotation.x = -Math.PI/2; floor.position.set(0, floorY, midZ); scene.add(floor);
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(40, len),
+      new THREE.MeshBasicMaterial({ color:0x0a0d22, side:THREE.DoubleSide }));
+    ceil.rotation.x = Math.PI/2; ceil.position.set(0, ceilY, midZ); scene.add(ceil);
+
+    // colonnade — repeated columns are what sell industrial scale
+    const colSp = 11, colN = Math.floor(len/colSp);
+    const cols = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.9, ceilY-floorY, 0.9),
+      new THREE.MeshBasicMaterial({ color:0x1a1f47 }), colN*2);
+    let ci=0;
+    for(let i=0;i<colN;i++){ const z=zStart-i*colSp;
+      for(const sx of [-halfW,halfW]){ dummy.position.set(sx,(ceilY+floorY)/2,z); dummy.updateMatrix(); cols.setMatrixAt(ci++,dummy.matrix);} }
+    cols.instanceMatrix.needsUpdate=true; scene.add(cols);
+
+    // overhead trusses — the ceiling structure that encloses the top
+    const trSp = 7.5, trN = Math.floor(len/trSp);
+    const trusses = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(2*halfW+4, 0.5, 0.5),
+      new THREE.MeshBasicMaterial({ color:0x141a3a }), trN);
+    for(let i=0;i<trN;i++){ const z=zStart-i*trSp; dummy.position.set(0,ceilY-0.7,z); dummy.updateMatrix(); trusses.setMatrixAt(i,dummy.matrix);}
+    trusses.instanceMatrix.needsUpdate=true; scene.add(trusses);
+
+    // glowing accent beam every 3rd truss for rhythm
+    const aN = Math.floor(trN/3);
+    const accents = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(2*halfW+4, 0.12, 0.12),
+      new THREE.MeshBasicMaterial({ color:COL.orange }), aN);
+    for(let i=0;i<aN;i++){ const z=zStart-i*trSp*3; dummy.position.set(0,ceilY-1.05,z); dummy.updateMatrix(); accents.setMatrixAt(i,dummy.matrix);}
+    accents.instanceMatrix.needsUpdate=true; scene.add(accents);
+
+    // wall infill with bay openings aligned to the equipment zones
+    const bays=[-50,-110,-170,-225], bayHalf=11, wSp=5, wN=Math.floor(len/wSp);
+    const slots=[];
+    for(let i=0;i<wN;i++){ const z=zStart-i*wSp; if(!bays.some(b=>Math.abs(z-b)<bayHalf)) slots.push(z); }
+    const walls = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.6, 13, 4.5),
+      new THREE.MeshBasicMaterial({ color:0x12162f }), slots.length*2);
+    let wi=0;
+    slots.forEach(z=>{ for(const sx of [-(halfW+0.6),(halfW+0.6)]){ dummy.position.set(sx,3.4,z); dummy.updateMatrix(); walls.setMatrixAt(wi++,dummy.matrix);} });
+    walls.instanceMatrix.needsUpdate=true; scene.add(walls);
+
+    // glowing strip running the top of the walls
+    const strips = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.18, 0.18, 4.5),
+      new THREE.MeshBasicMaterial({ color:COL.sky }), slots.length*2);
+    let si=0;
+    slots.forEach(z=>{ for(const sx of [-(halfW+0.3),(halfW+0.3)]){ dummy.position.set(sx,8.0,z); dummy.updateMatrix(); strips.setMatrixAt(si++,dummy.matrix);} });
+    strips.instanceMatrix.needsUpdate=true; scene.add(strips);
+
+    // continuous overhead conduit runs
+    for(const ox of [-9,-3,3,9]){
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.07,len,6),
+        new THREE.MeshBasicMaterial({ color: ox<0?COL.orange:COL.sky }));
+      c.rotation.x = Math.PI/2; c.position.set(ox, 13.6, midZ); scene.add(c);
+    }
+  }
+
+  /* ---------- FOREGROUND OCCLUDERS (parallax that kills the "floating" feel) ---------- */
+  function occluder(z, y, col){
+    const g = new THREE.Group();
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.55,0.55,40,12),
+      new THREE.MeshBasicMaterial({ color:0x10142e }));
+    pipe.rotation.z = Math.PI/2;
+    const seam = new THREE.Mesh(new THREE.CylinderGeometry(0.6,0.6,40,12,1,true),
+      new THREE.MeshBasicMaterial({ color:col, wireframe:true, transparent:true, opacity:0.22 }));
+    seam.rotation.z = Math.PI/2;
+    g.add(pipe, seam);
+    g.position.set(0, y, z); g.rotation.y = (Math.random()-0.5)*0.7; scene.add(g);
+  }
+
+  /* ---------- AMBIENT DUST ---------- */
+  function buildDust(zStart, zEnd){
+    const N = reduce?220:620;
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(N*3), vel = new Float32Array(N*3);
+    const yMin=-2.5, yMax=15;
+    for(let i=0;i<N;i++){
+      pos[i*3]=(Math.random()-0.5)*34; pos[i*3+1]=yMin+Math.random()*(yMax-yMin); pos[i*3+2]=zEnd+Math.random()*(zStart-zEnd);
+      vel[i*3]=(Math.random()-0.5)*0.2; vel[i*3+1]=0.4+Math.random()*0.7; vel[i*3+2]=(Math.random()-0.5)*0.2;
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(pos,3));
+    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color:0x9fb0e8, size:0.18, transparent:true, opacity:0.3, depthWrite:false }));
+    scene.add(pts);
+    if(!reduce) movers.push({ update:(t,dt)=>{
+      const p = geo.attributes.position.array;
+      for(let i=0;i<N;i++){ p[i*3]+=vel[i*3]*dt; p[i*3+1]+=vel[i*3+1]*dt; p[i*3+2]+=vel[i*3+2]*dt; if(p[i*3+1]>yMax) p[i*3+1]=yMin; }
+      geo.attributes.position.needsUpdate=true;
+    }});
+  }
+
+  /* ---------- POPULATE THE WORLD ---------- */
+  // Corridor enclosure for the interior journey + atmosphere
+  buildCorridor(8, -300);
+  buildDust(10, -300);
+  occluder(-30, 8.5, COL.orange); occluder(-78, 4.2, COL.sky);
+  occluder(-138, 9.0, COL.orange); occluder(-198, 4.6, COL.sky); occluder(-258, 8.2, COL.orange);
+
+  // Act 1 — exterior
+  turbine(-30, 22, 8, 9, COL.sky);
+  turbine( 34, 18, -6, 7, COL.orange);
+  tower(-26, -8, 26); tower(30, -14, 22); tower(-40, -30, 30);
+
+  // Act 2 — zones along the spine
+  panelBoard(-16, 6, -48, 9, 6, COL.sky);   panelBoard(-22, 6, -58, 7, 5, COL.orange);   rack(-12,-2,-40,COL.sky);          // PLC floor
+  panelBoard( 18, 7, -108, 10, 7, COL.sky); panelBoard( 24, 7, -120, 8, 9, COL.sky);     panelBoard(14,6,-96,6,4,0x8E7BE8); // SCADA hub
+  panelBoard(-18, 6, -168, 8, 6, COL.orange); panelBoard(-24, 6, -178, 7, 7, COL.orange); rack(-14,-2,-160,COL.orange);     // power core
+  panelBoard( 16, 7, -224, 9, 6, COL.sky);  panelBoard( 22, 7, -234, 7, 5, COL.orange);  rack(12,-2,-216,COL.sky);         // turnkey bay
+
+  // Act 3 — command room
+  consoleArc(-286);
+
+  // Act 4 — open sky
+  sky(-346);
+
+  /* ---------- DATA PACKETS (fireflies along conduits) ---------- */
+  const branches = [spine];
+  // decorative side conduits with their own glow + packets
+  function branch(pts, col){
+    const c = new THREE.CatmullRomCurve3(pts.map(p=>new THREE.Vector3(...p)));
+    scene.add(conduit(c, col, col, 0.05, 60));
+    branches.push(c);
+  }
+  branch([[-16,4,-48],[-16,4,-110],[18,5,-110]], COL.sky);
+  branch([[18,5,-120],[-18,5,-168],[-18,5,-178]], COL.orange);
+  branch([[-18,5,-178],[16,6,-224],[0,7,-286]], COL.sky);
+  branch([[0,7,-286],[0,12,-346]], COL.orange);
+
+  const packets = [];
+  const PK = reduce ? 22 : 64;
+  for(let i=0;i<PK;i++){
+    const onMain = Math.random()<0.45;
+    const curve = onMain ? spine : branches[1 + (Math.floor(Math.random()*(branches.length-1)))];
+    const col = Math.random()<0.5 ? COL.orange : COL.sky;
+    const p = makeGlow(col, 0.55 + Math.random()*0.4);
+    scene.add(p);
+    packets.push({ s:p, curve, off:Math.random(), spd:0.018+Math.random()*0.05 });
+  }
+
+  /* ---------- SCROLL DRIVES THE CAMERA ---------- */
+  let targetP = 0, curP = 0;
+  const _tmpA = new THREE.Vector3(), _tmpB = new THREE.Vector3();
+  let mouseX=0, mouseY=0;
+  window.addEventListener('pointermove', e=>{ mouseX=(e.clientX/innerWidth-0.5); mouseY=(e.clientY/innerHeight-0.5); }, {passive:true});
+
+  function placeCamera(p){
+    p = Math.max(0, Math.min(0.999, p));
+    spine.getPointAt(p, _tmpA);
+    spine.getPointAt(Math.min(0.999, p+0.03), _tmpB);
+    // idle sway + mouse parallax
+    const sway = reduce?0:Math.sin(perfNow*0.0004)*0.6;
+    camera.position.set(_tmpA.x + sway + mouseX*2.2, _tmpA.y + 1.2 - mouseY*1.4, _tmpA.z);
+    camera.lookAt(_tmpB.x + mouseX*1.2, _tmpB.y + 0.4, _tmpB.z);
+  }
+
+  /* ---------- RENDER LOOP ---------- */
+  let perfNow = 0, last = performance.now();
+  function loop(now){
+    requestAnimationFrame(loop);
+    const dt = Math.min(0.05, (now-last)/1000); last = now; perfNow = now;
+    curP += (targetP - curP) * 0.07;
+    const t = now*0.001;
+    placeCamera(curP);
+    for(const m of movers) m.update(t, dt);
+    if(!reduce || true){
+      for(const pk of packets){
+        let tt = (t*pk.spd + pk.off) % 1;
+        pk.curve.getPointAt(tt, _tmpA);
+        pk.s.position.copy(_tmpA);
+        pk.s.material.opacity = 0.5 + 0.5*Math.sin(tt*Math.PI); // fade at ends
+      }
+    }
+    renderer.render(scene, camera);
+  }
+  requestAnimationFrame(loop);
+
+  /* ---------- RESIZE ---------- */
+  addEventListener('resize', ()=>{
+    camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+  });
+
+  /* ---------- SCROLLTRIGGER WIRING ---------- */
+  initScroll();
+
+  function initScroll(){
+    gsap.registerPlugin(ScrollTrigger);
+
+    // master progress -> targetP + HUD depth + rail
+    const depthEl = document.getElementById('hud-depth');
+    const railEl = document.getElementById('rail-fill');
+    const zoneEl = document.getElementById('hud-zone');
+
+    ScrollTrigger.create({
+      trigger:'main', start:'top top', end:'bottom bottom', scrub:0.6,
+      onUpdate:self=>{
+        targetP = self.progress;
+        const pct = Math.round(self.progress*100);
+        depthEl.textContent = 'DEPTH ' + String(pct).padStart(3,'0') + '%';
+        railEl.style.height = pct + '%';
+      }
+    });
+
+    // zone labels per section / zone block
+    document.querySelectorAll('[data-zone]').forEach(el=>{
+      ScrollTrigger.create({
+        trigger:el, start:'top center', end:'bottom center',
+        onToggle:self=>{ if(self.isActive) zoneEl.textContent = el.getAttribute('data-zone'); }
+      });
+    });
+
+    // reveals
+    ScrollTrigger.batch('.reveal', {
+      start:'top 86%',
+      onEnter:b=>b.forEach((el,i)=>setTimeout(()=>el.classList.add('in'), i*70)),
+      once:true
+    });
+
+    ScrollTrigger.refresh();
+  }
+
+  function initScrollOnly(){ /* fallback if webgl absent — still reveal content */
+    if(window.gsap){ gsap.registerPlugin(ScrollTrigger);
+      ScrollTrigger.batch('.reveal',{ start:'top 86%', onEnter:b=>b.forEach((el,i)=>setTimeout(()=>el.classList.add('in'),i*70)), once:true });
+    } else { document.querySelectorAll('.reveal').forEach(e=>e.classList.add('in')); }
+  }
+})();
+
+/* ---------- COMMISSIONING TERMINAL (contact) ---------- */
+(function terminal(){
+  const btn = document.getElementById('commission');
+  const out = document.getElementById('term-out');
+  if(!btn) return;
+  const steps = [
+    '> validating operator credentials…',
+    '> opening channel to DIGILOGIX control…',
+    '> queuing process spec…',
+    '> <b>request transmitted.</b> a systems engineer will respond on your return signal.'
+  ];
+  btn.addEventListener('click', ()=>{
+    const name = document.getElementById('f-name').value.trim();
+    const email = document.getElementById('f-email').value.trim();
+    if(!name || !email){ out.innerHTML = '> <b>incomplete:</b> operator name and return signal required.'; return; }
+    btn.disabled = true; btn.textContent = 'Commissioning…';
+    let i=0; out.innerHTML = steps[0];
+    const t = setInterval(()=>{
+      i++;
+      if(i<steps.length){ out.innerHTML = steps[i]; }
+      else{
+        clearInterval(t);
+        btn.textContent = 'Transmitted ✓';
+        // production: wire EmailJS here, e.g. emailjs.send('service','template',{name,email,...})
+      }
+    }, 850);
+  });
+})();
+</script>
+</body>
+</html>
